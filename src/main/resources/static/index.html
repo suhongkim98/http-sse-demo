@@ -1,0 +1,112 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>SSE Demo</title>
+    <style>
+        body { font-family: sans-serif; padding: 20px; }
+        #log { border: 1px solid #ccc; padding: 10px; height: 300px; overflow-y: scroll; margin-top: 10px; background: #f9f9f9; }
+        .event { margin-bottom: 5px; border-bottom: 1px solid #eee; padding-bottom: 2px; }
+        .timestamp { color: #888; font-size: 0.8em; margin-right: 5px; }
+        .error { color: red; }
+        .success { color: green; }
+    </style>
+</head>
+<body>
+<h1>SSE Session Demo</h1>
+
+<div>
+    <label for="sessionKey">Session Key:</label>
+    <input type="text" id="sessionKey" placeholder="Enter session key (e.g., valid-123)" value="valid-user-1">
+    <button id="initBtn">Init Connection (SDK Init)</button>
+    <button id="closeBtn" disabled>Close Connection</button>
+</div>
+
+<h3>Event Log</h3>
+<div id="log"></div>
+
+<script>
+    const sessionKeyInput = document.getElementById('sessionKey');
+    const initBtn = document.getElementById('initBtn');
+    const closeBtn = document.getElementById('closeBtn');
+    const logDiv = document.getElementById('log');
+
+    let eventSource = null;
+
+    function log(message, type = 'info') {
+        const el = document.createElement('div');
+        el.className = 'event ' + type;
+        const time = new Date().toLocaleTimeString();
+        el.innerHTML = `<span class="timestamp">[${time}]</span> ${message}`;
+        logDiv.appendChild(el);
+        logDiv.scrollTop = logDiv.scrollHeight;
+    }
+
+    initBtn.addEventListener('click', () => {
+        const sessionKey = sessionKeyInput.value;
+        if (!sessionKey) {
+            alert("Please enter a session key");
+            return;
+        }
+
+        if (eventSource) {
+            eventSource.close();
+        }
+
+        log(`Connecting with session key: ${sessionKey}...`);
+
+        // Connect to SSE endpoint
+        eventSource = new EventSource(`/api/sse/subscribe?sessionKey=${encodeURIComponent(sessionKey)}`);
+
+        // Connection opened
+        eventSource.onopen = () => {
+            log("Connection opened.", "success");
+            initBtn.disabled = true;
+            closeBtn.disabled = false;
+        };
+
+        // Listen for custom 'connect' event (sent from server on success)
+        eventSource.addEventListener('connect', (e) => {
+            log(`Server: ${e.data}`, "success");
+        });
+
+        // Listen for 'session_expired' event
+        eventSource.addEventListener('session_expired', (e) => {
+            log(`SESSION EXPIRED: ${e.data}`, "error");
+            // Close connection on expiration if desired, or let server close it
+            eventSource.close();
+            initBtn.disabled = false;
+            closeBtn.disabled = true;
+        });
+
+        // Listen for generic 'message' event
+        eventSource.addEventListener('message', (e) => {
+            log(`Message: ${e.data}`);
+        });
+
+        // Native error handler (network errors, etc.)
+        eventSource.onerror = (e) => {
+            console.error(e);
+            initBtn.disabled = false;
+            closeBtn.disabled = true;
+
+            // CLOSED 제외하고 모든 에러는 연결 재시도 처리
+            if (eventSource.readyState === EventSource.CLOSED) {
+                log("Connection closed.", "error");
+            } else {
+                log(`An error occurred (reconnecting...) "eventSource.readyState =" ${eventSource.readyState === 0 ? "CONNECTING" : "OPEN"}`, "error");
+            }
+        };
+    });
+
+    closeBtn.addEventListener('click', () => {
+        if (eventSource) {
+            eventSource.close();
+            log("Connection closed by user.");
+            initBtn.disabled = false;
+            closeBtn.disabled = true;
+        }
+    });
+</script>
+</body>
+</html>
